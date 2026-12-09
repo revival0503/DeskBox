@@ -14,6 +14,7 @@ namespace DeskBox
         public string IconSpacing { get; set; }
         public bool UseModernFolderIcons { get; set; }
         public bool SingleClickToOpen { get; set; }
+        public string LaunchSound { get; set; }
         public bool HoverToUnroll { get; set; }
         public bool SnapToGrid { get; set; }
         public bool AllHidden { get; set; }
@@ -33,6 +34,7 @@ namespace DeskBox
             IconSpacing = "Comfortable";
             UseModernFolderIcons = true;
             SingleClickToOpen = true;
+            LaunchSound = "WaterDrop";
             HoverToUnroll = false;
             SnapToGrid = true;
             AllHidden = false;

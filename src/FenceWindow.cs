@@ -408,6 +408,8 @@ namespace DeskBox
                     if (!string.IsNullOrEmpty(p)) files.Add(p);
                 }
 
+                DropLog("WINFILES count=" + files.Count + " files=[" + string.Join("|", files.ToArray()) + "]");
+
                 if (files.Count > 0)
                 {
                     Dispatcher.BeginInvoke(new Action(delegate
@@ -2066,7 +2068,7 @@ namespace DeskBox
             tile.BorderThickness = new Thickness(1.5);
             tile.Cursor = Cursors.Hand;
             tile.Tag = item;
-            tile.ToolTip = string.Format("{0}\n{1}", item.DisplayName, item.Path);
+            tile.ToolTip = item.DisplayName;
 
             StackPanel stack = new StackPanel();
             stack.Orientation = Orientation.Vertical;
@@ -2223,6 +2225,7 @@ namespace DeskBox
             {
                 if (IconService.IsShellVirtualPath(item.Path))
                 {
+                    SoundService.PlayLaunchSound(_manager.Config.LaunchSound);
                     string shellTarget = item.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
                         ? item.Path
                         : "shell:" + item.Path;
@@ -2236,6 +2239,7 @@ namespace DeskBox
                     return;
                 }
 
+                SoundService.PlayLaunchSound(_manager.Config.LaunchSound);
                 ProcessStartInfo psi = new ProcessStartInfo();
                 psi.FileName = item.Path;
                 psi.UseShellExecute = true;
@@ -2378,12 +2382,22 @@ namespace DeskBox
             int count = _itemsPanel.Children.Count;
             if (count <= 0 || Model.IsFolderPortal) return -1;
 
-            // Only show single-target overwrite highlight for single-file drags (avoid multi-file overwrite confusion)
+            // Only a single-item drag can ever resolve to an overwrite target.
+            string droppedPath = null;
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
-                string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (files != null && files.Length != 1) return -1;
+                string[] files = null;
+                try { files = e.Data.GetData(DataFormats.FileDrop) as string[]; } catch { return -1; }
+                if (files == null || files.Length != 1) return -1;
+                droppedPath = files[0];
             }
+            else
+            {
+                // Shell IDList Array drags (e.g. from the Start Menu without a FileDrop payload) are
+                // always treated as "add a new item", never as an overwrite of an existing tile.
+                return -1;
+            }
+            if (string.IsNullOrEmpty(droppedPath)) return -1;
 
             int cols = Math.Max(1, _itemsPanel.Columns);
             int rows = Math.Max(1, (int)Math.Ceiling((double)count / cols));
@@ -2404,10 +2418,13 @@ namespace DeskBox
             double fracX = (p.X - col * cellW) / cellW;
             double fracY = (p.Y - row * cellH) / cellH;
 
-            // Center 56% horizontally & 84% vertically of a tile = "Drop ONTO this icon to overwrite"
+            // Center 56% horizontally & 84% vertically of a tile = "Drop ONTO this icon to overwrite".
+            // Only report a slot when the drop is a real overwrite (same icon, or an image file
+            // replacing an app's display icon). A brand-new item dropped over an existing tile must
+            // fall through to "add", so it never pops a spurious "overwrite?" dialog.
             if (fracX >= 0.22 && fracX <= 0.78 && fracY >= 0.08 && fracY <= 0.92)
             {
-                return slot;
+                if (ShouldPromptOverwriteForTile(droppedPath, GetDisplayedItemAtSlot(slot))) return slot;
             }
             return -1;
         }
@@ -2455,6 +2472,19 @@ namespace DeskBox
                 e.Handled = true;
                 return;
             }
+            if (_dropLogEnabled)
+            {
+                try
+                {
+                    string _sig = string.Join(",", e.Data.GetFormats());
+                    if (_sig != _lastDragSig)
+                    {
+                        _lastDragSig = _sig;
+                        DropLog("DRAGOVER fence=" + Model.Id + " formats=[" + _sig + "] file=" + e.Data.GetDataPresent(DataFormats.FileDrop) + " shell=" + e.Data.GetDataPresent("Shell IDList Array") + " allowed=" + e.AllowedEffects);
+                    }
+                }
+                catch { }
+            }
             if (e.Data.GetDataPresent(DragItemFormat))
             {
                 DragPayload payload = e.Data.GetData(DragItemFormat) as DragPayload;
@@ -2479,11 +2509,12 @@ namespace DeskBox
             }
             else if (e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent("Shell IDList Array"))
             {
-                // Prefer Copy so Desktop/Explorer never removes original; fall back safely if source restricts AllowedEffects
+                // 普通情况用 Copy（绝不主动要 Link，以免 Windows 在桌面生成 .lnk）；
+                // 但部分商店/打包应用（如 Simplenote）的拖源只允许 Link，此时若强制 Copy 会被系统判为
+                // “不接受”导致根本收不到 Drop —— 故兜底允许 Link，桌面副作用由 ScheduleDesktopGuard 事后清理。
                 if ((e.AllowedEffects & DragDropEffects.Copy) != 0) e.Effects = DragDropEffects.Copy;
-                else if ((e.AllowedEffects & DragDropEffects.Link) != 0) e.Effects = DragDropEffects.Link;
                 else if ((e.AllowedEffects & DragDropEffects.Move) != 0) e.Effects = DragDropEffects.Move;
-                else e.Effects = DragDropEffects.Copy;
+                else e.Effects = DragDropEffects.Link;
 
                 if (!Model.IsFolderPortal && _itemsPanel.Children.Count > 0 && (!Model.IsCollapsed || _isTemporarilyUnrolled))
                 {
@@ -2522,14 +2553,70 @@ namespace DeskBox
             ClearDropHighlight();
         }
 
+        // 上一轮排查用的常驻日志：默认关闭（施工单要求）。需要再次取证时，
+        // 设置环境变量 DSH_DESKBOX_DROPLOG=1 再启动 DeskBox 即可开启。
+        private static readonly bool _dropLogEnabled =
+            string.Equals(Environment.GetEnvironmentVariable("DSH_DESKBOX_DROPLOG"), "1", StringComparison.Ordinal);
+
+        private static string _lastDragSig = null;
+
+        private static void DropLog(string msg)
+        {
+            if (!_dropLogEnabled) return;
+            try
+            {
+                string lp = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "DeskBox_drop.log");
+                System.IO.File.AppendAllText(lp, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + msg + Environment.NewLine);
+            }
+            catch { }
+        }
+
         private void OnWindowDrop(object sender, DragEventArgs e)
         {
+            // 施工单点1：先置 Handled，杜绝同一拖拽被路由事件再次触发/冒泡二次进入
+            e.Handled = true;
+            DropLog("DROPENTER fence=" + Model.Id + " allowed=" + e.AllowedEffects + " formats=[" + string.Join(",", e.Data.GetFormats()) + "]");
             _dropOverlay.Visibility = Visibility.Collapsed;
             HideInsertionBar();
             ClearDropHighlight();
 
-            int overwriteSlot = GetExternalDropOverwriteSlot(e);
-            FenceItemModel overwriteTarget = (overwriteSlot >= 0) ? GetDisplayedItemAtSlot(overwriteSlot) : null;
+            int overwriteSlot = -1;
+            FenceItemModel overwriteTarget = null;
+            try
+            {
+                overwriteSlot = GetExternalDropOverwriteSlot(e);
+                overwriteTarget = (overwriteSlot >= 0) ? GetDisplayedItemAtSlot(overwriteSlot) : null;
+            }
+            catch (Exception _oex)
+            {
+                DropLog("OVERWRITE-EX " + _oex.GetType().Name + ": " + _oex.Message);
+                overwriteSlot = -1;
+                overwriteTarget = null;
+            }
+
+            try
+            {
+                string[] _fs = null;
+                if (e.Data.GetDataPresent(DataFormats.FileDrop))
+                {
+                    try { _fs = e.Data.GetData(DataFormats.FileDrop) as string[]; }
+                    catch (Exception _fex) { DropLog("FILEDROP-PEEK-EX " + _fex.GetType().Name + ": " + _fex.Message); }
+                }
+                string _items = "";
+                if (Model.Items != null)
+                {
+                    foreach (FenceItemModel _it in Model.Items) { _items = _items + _it.DisplayName + "{" + _it.Path + "};"; }
+                }
+                DropLog("DROP fence=" + Model.Id + " title=" + Model.Title
+                    + " fileDrop=" + e.Data.GetDataPresent(DataFormats.FileDrop)
+                    + " formats=" + string.Join(",", e.Data.GetFormats())
+                    + " files=" + (_fs == null ? "<null>" : string.Join("|", _fs))
+                    + " overwriteSlot=" + overwriteSlot
+                    + " target=" + (overwriteTarget == null ? "<null>" : overwriteTarget.Path)
+                    + " count=" + (Model.Items == null ? 0 : Model.Items.Count)
+                    + " items=[" + _items + "]");
+            }
+            catch { }
 
             int insertIdx, anchorTile;
             bool anchorRight;
@@ -2584,8 +2671,19 @@ namespace DeskBox
             {
                 // Always signal Copy so Desktop / Explorer keep the original shortcut in place
                 e.Effects = DragDropEffects.Copy;
-                string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
-                if (files != null && files.Length > 0)
+                string[] files = null;
+                try { files = e.Data.GetData(DataFormats.FileDrop) as string[]; }
+                catch (Exception _fex) { DropLog("FILEDROP-EX " + _fex.GetType().Name + ": " + _fex.Message); }
+
+                // 商店应用的“虚拟文件”拖拽会同时带 FileDrop 与 Shell IDList：若 FileDrop 为空、
+                // 或给出的不是真实存在的路径，则不要在此 return，继续走下面的 Shell IDList 解析。
+                bool anyRealFile = false;
+                if (files != null)
+                {
+                    foreach (string _f in files) { if (File.Exists(_f) || Directory.Exists(_f)) { anyRealFile = true; break; } }
+                }
+                bool hasShell = e.Data.GetDataPresent("Shell IDList Array");
+                if (files != null && files.Length > 0 && (anyRealFile || !hasShell))
                 {
                     if (Model.IsFolderPortal)
                     {
@@ -2608,19 +2706,21 @@ namespace DeskBox
                             AddPathsToVirtualFenceAtIndex(files, targetInsert);
                         }));
                     }
+                    e.Handled = true;
+                    return;
                 }
-                e.Handled = true;
-                return;
             }
 
             // Support system virtual icons dragged from Desktop (This PC, Recycle Bin, Control Panel, Network, User Files)
             if (e.Data.GetDataPresent("Shell IDList Array"))
             {
+                // 同 DragOver：Copy/Move 优先，仅当都不被允许时兜底 Link（否则系统不收 Drop）；桌面副作用由守卫清理。
                 if ((e.AllowedEffects & DragDropEffects.Copy) != 0) e.Effects = DragDropEffects.Copy;
-                else if ((e.AllowedEffects & DragDropEffects.Link) != 0) e.Effects = DragDropEffects.Link;
-                else e.Effects = DragDropEffects.Copy;
+                else if ((e.AllowedEffects & DragDropEffects.Move) != 0) e.Effects = DragDropEffects.Move;
+                else e.Effects = DragDropEffects.Link;
 
                 List<FenceItemModel> shellItems = ExtractShellIdListItems(e.Data);
+                if (shellItems.Count > 0) ScheduleDesktopGuard(shellItems);
                 if (shellItems.Count > 0 && !Model.IsFolderPortal)
                 {
                     if (shellItems.Count == 1 && overwriteTarget != null)
@@ -2635,18 +2735,65 @@ namespace DeskBox
                     else
                     {
                         int targetInsert = insertIdx;
+                        List<string> shellPaths = new List<string>();
+                        foreach (FenceItemModel si in shellItems) shellPaths.Add(si.Path);
                         Dispatcher.BeginInvoke(new Action(delegate
                         {
-                            int offset = 0;
-                            foreach (FenceItemModel si in shellItems)
-                            {
-                                InsertVirtualItemAtIndex(si, targetInsert + offset);
-                                offset++;
-                            }
+                            // 施工单：虚拟商店应用统一走 AddPathsToVirtualFenceAtIndex（含 Identity 去重 + 双管道手势合并），
+                            // shell:AppsFolder\... 不会被物理文件存在性过滤掉。
+                            AddPathsToVirtualFenceAtIndex(shellPaths, targetInsert);
                         }));
                     }
                 }
                 e.Handled = true;
+            }
+        }
+
+        // 兜底防止“往格子里拖的同时被 Windows 在桌面生成 .lnk”（尤其开始菜单 UWP/快捷方式壳拖拽）。
+        // 仅在投放后约 1 秒内、桌面上新出现且与所拖项目同名的 .lnk 才清理，绝不触碰既有快捷方式。
+        private void ScheduleDesktopGuard(List<FenceItemModel> dropped)
+        {
+            if (dropped == null || dropped.Count == 0) return;
+            List<string> names = new List<string>();
+            foreach (FenceItemModel it in dropped) { if (it != null && !string.IsNullOrEmpty(it.DisplayName)) names.Add(it.DisplayName); }
+            if (names.Count == 0) return;
+            DateTime since = DateTime.Now.AddSeconds(-2);
+            System.Windows.Threading.DispatcherTimer dt = new System.Windows.Threading.DispatcherTimer();
+            dt.Interval = TimeSpan.FromMilliseconds(1000);
+            dt.Tick += delegate
+            {
+                dt.Stop();
+                try { RemoveFreshDesktopShortcuts(names, since); } catch { }
+            };
+            dt.Start();
+        }
+
+        private static void RemoveFreshDesktopShortcuts(List<string> names, DateTime since)
+        {
+            string[] desks = new string[] {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
+            };
+            foreach (string d in desks)
+            {
+                if (string.IsNullOrEmpty(d) || !Directory.Exists(d)) continue;
+                string[] lnks;
+                try { lnks = Directory.GetFiles(d, "*.lnk"); } catch { continue; }
+                foreach (string f in lnks)
+                {
+                    try
+                    {
+                        FileInfo fi = new FileInfo(f);
+                        if (fi.LastWriteTime < since) continue;
+                        string baseName = System.IO.Path.GetFileNameWithoutExtension(f);
+                        bool nameMatch = false;
+                        foreach (string nm in names) { if (string.Equals(baseName, nm, StringComparison.OrdinalIgnoreCase)) { nameMatch = true; break; } }
+                        if (!nameMatch) continue;
+                        File.Delete(f);
+                        DropLog("DESKTOP-GUARD removed " + f);
+                    }
+                    catch { }
+                }
             }
         }
 
@@ -2655,9 +2802,25 @@ namespace DeskBox
             List<FenceItemModel> result = new List<FenceItemModel>();
             try
             {
-                MemoryStream ms = dataObj.GetData("Shell IDList Array") as MemoryStream;
-                if (ms == null) return result;
-                byte[] bytes = ms.ToArray();
+                object raw = dataObj.GetData("Shell IDList Array");
+                byte[] bytes = null;
+                if (raw is MemoryStream)
+                {
+                    bytes = ((MemoryStream)raw).ToArray();
+                }
+                else if (raw is byte[])
+                {
+                    bytes = (byte[])raw;
+                }
+                else if (raw is Stream)
+                {
+                    Stream s = (Stream)raw;
+                    MemoryStream m2 = new MemoryStream();
+                    try { if (s.CanSeek) s.Position = 0; s.CopyTo(m2); } catch { }
+                    bytes = m2.ToArray();
+                }
+                DropLog("SHELLID rawType=" + (raw == null ? "<null>" : raw.GetType().FullName) + " len=" + (bytes == null ? -1 : bytes.Length));
+                if (bytes == null) return result;
                 if (bytes.Length < 12) return result;
 
                 int count = BitConverter.ToInt32(bytes, 0);
@@ -2668,7 +2831,7 @@ namespace DeskBox
                 try
                 {
                     IntPtr basePtr = handle.AddrOfPinnedObject();
-                    IntPtr parentPidl = new IntPtr(basePtr.ToInt64() + parentOffset);
+                    IntPtr parentPidl = (parentOffset == 0) ? IntPtr.Zero : new IntPtr(basePtr.ToInt64() + parentOffset);
 
                     for (int i = 0; i < count; i++)
                     {
@@ -2681,12 +2844,16 @@ namespace DeskBox
                         {
                             string parsingName = GetPidlString(fullPidl, NativeMethods.SIGDN_DESKTOPABSOLUTEPARSING);
                             string displayName = GetPidlString(fullPidl, NativeMethods.SIGDN_NORMALDISPLAY);
+                            if (string.IsNullOrEmpty(parsingName))
+                            {
+                                // 部分打包应用(Store/MSIX)在“桌面绝对解析名”上可能取不到，退回父级相对解析名(通常就是 AUMID)
+                                parsingName = GetPidlString(fullPidl, NativeMethods.SIGDN_PARENTRELATIVEPARSING);
+                            }
 
                             if (!string.IsNullOrEmpty(parsingName))
                             {
-                                string storedPath = parsingName.StartsWith("::{", StringComparison.OrdinalIgnoreCase)
-                                    ? "shell:" + parsingName
-                                    : parsingName;
+                                string storedPath = BuildStoredShellPath(parsingName);
+                                DropLog("SHELLITEM parsing='" + parsingName + "' stored='" + storedPath + "' display='" + displayName + "'");
                                 if (string.IsNullOrEmpty(displayName))
                                 {
                                     displayName = IconService.GetFriendlyDisplayName(storedPath);
@@ -2727,6 +2894,24 @@ namespace DeskBox
                 if (ptr != IntPtr.Zero) Marshal.FreeCoTaskMem(ptr);
             }
             return "";
+        }
+
+        // 把 Shell 解析名规范成可长期保存 / 启动 / 取图标的路径字符串：
+        //  - “::{CLSID}...” 虚拟图标  -> 前缀 shell:
+        //  - AppUserModelID（含 '!'、且不含路径分隔符/盘符，如 Store/MSIX 应用）-> shell:AppsFolder\AUMID
+        //  - 其他（真实文件/文件夹路径）保持原样
+        private static string BuildStoredShellPath(string parsingName)
+        {
+            if (string.IsNullOrEmpty(parsingName)) return parsingName;
+            if (parsingName.StartsWith("::{", StringComparison.OrdinalIgnoreCase))
+                return "shell:" + parsingName;
+            bool looksLikeAumid = parsingName.IndexOf('!') >= 0
+                && parsingName.IndexOf('\\') < 0
+                && parsingName.IndexOf('/') < 0
+                && parsingName.IndexOf(':') < 0;
+            if (looksLikeAumid)
+                return "shell:AppsFolder\\" + parsingName;
+            return parsingName;
         }
 
         private void ReorderVirtualItemToInsertIndex(string draggedPath, int insertIdx)
@@ -2782,6 +2967,162 @@ namespace DeskBox
             _manager.SaveConfigDebounced();
         }
 
+        // Decide whether "a single file dropped onto an existing tile" should actually ask to overwrite.
+        // Only two cases are legitimate:
+        //   1) an image/icon file (.ico/.png/.jpg ...) dropped onto a normal program/folder -> replace display icon;
+        //   2) the dropped path is exactly the tile's own path -> refresh that icon.
+        // Everything else (e.g. a Start-Menu .lnk that is not in this box yet) is a plain "add",
+        // so it must never pop an "overwrite?" confirmation.
+        private bool ShouldPromptOverwriteForTile(string droppedPath, FenceItemModel target)
+        {
+            if (target == null || string.IsNullOrEmpty(droppedPath)) return false;
+            if (string.Equals(target.Path, droppedPath, StringComparison.OrdinalIgnoreCase)) return true;
+            if (IconService.IsImageIconFile(droppedPath) && !IconService.IsImageIconFile(target.Path)) return true;
+            return false;
+        }
+
+        // Resolve the program a .lnk shortcut points to and its Arguments (empty on failure).
+        // 施工单点3：同时取 Arguments，供 Identity 区分“同一宿主 .exe 但参数不同”的快捷方式。
+        private static bool ResolveShortcutInfo(string lnkPath, out string target, out string arguments)
+        {
+            target = "";
+            arguments = "";
+            object shell = null;
+            object shortcut = null;
+            try
+            {
+                Type shellType = Type.GetTypeFromProgID("WScript.Shell");
+                if (shellType == null) return false;
+                shell = Activator.CreateInstance(shellType);
+                shortcut = shellType.InvokeMember("CreateShortcut", System.Reflection.BindingFlags.InvokeMethod,
+                    null, shell, new object[] { lnkPath });
+                if (shortcut == null) return false;
+                object t = shortcut.GetType().InvokeMember("TargetPath", System.Reflection.BindingFlags.GetProperty,
+                    null, shortcut, null);
+                string ts = t as string;
+                target = string.IsNullOrEmpty(ts) ? "" : ts.Trim();
+                try
+                {
+                    object a = shortcut.GetType().InvokeMember("Arguments", System.Reflection.BindingFlags.GetProperty,
+                        null, shortcut, null);
+                    string asv = a as string;
+                    arguments = string.IsNullOrEmpty(asv) ? "" : asv.Trim();
+                }
+                catch { arguments = ""; }
+                return !string.IsNullOrEmpty(target);
+            }
+            catch
+            {
+                target = "";
+                arguments = "";
+                return false;
+            }
+            finally
+            {
+                try { if (shortcut != null && Marshal.IsComObject(shortcut)) Marshal.ReleaseComObject(shortcut); }
+                catch { }
+                try { if (shell != null && Marshal.IsComObject(shell)) Marshal.ReleaseComObject(shell); }
+                catch { }
+            }
+        }
+
+        // Resolve the program a .lnk shortcut points to (empty on failure).
+        private static string ResolveShortcutTargetPath(string lnkPath)
+        {
+            string target;
+            string args;
+            ResolveShortcutInfo(lnkPath, out target, out args);
+            return target;
+        }
+
+        // 施工单点3：把路径规范化（绝对路径），非法/shell 路径原样返回，绝不返回空串。
+        private static string NormalizePathForIdentity(string p)
+        {
+            if (string.IsNullOrEmpty(p)) return "";
+            string t = p.Trim();
+            if (t.Length == 0) return "";
+            if (t.StartsWith("::{", StringComparison.OrdinalIgnoreCase) ||
+                t.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+            {
+                return t;
+            }
+            try { return System.IO.Path.GetFullPath(t); }
+            catch { return t; }
+        }
+
+        private static string NormalizeArgsForIdentity(string args)
+        {
+            if (string.IsNullOrEmpty(args)) return "";
+            return args.Trim();
+        }
+
+        // Generic script/launcher hosts: many unrelated shortcuts point to these SAME host exe.
+        // They must NOT be used as an item's identity, otherwise different apps (e.g. two game
+        // launchers) would be wrongly treated as "the same program" and trigger a false duplicate.
+        private static readonly string[] SharedScriptHosts = new string[]
+        {
+            "wscript.exe", "cscript.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+            "mshta.exe", "rundll32.exe", "conhost.exe"
+        };
+
+        private static bool IsSharedScriptHost(string exePath)
+        {
+            if (string.IsNullOrEmpty(exePath)) return false;
+            try
+            {
+                string name = System.IO.Path.GetFileName(exePath);
+                if (string.IsNullOrEmpty(name)) return false;
+                for (int i = 0; i < SharedScriptHosts.Length; i++)
+                {
+                    if (string.Equals(name, SharedScriptHosts[i], StringComparison.OrdinalIgnoreCase)) return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        // Identity used for "is this the same icon already in the box?" checks.
+        // A shortcut (.lnk) is identified by the program it points to PLUS its normalized
+        // Arguments (so shortcuts to the same host .exe but different args never collide).
+        // 施工单点3：解析失败/为空时安全回退到规范化的原文件路径，绝不返回空串。
+        private static string GetItemIdentity(string path)
+        {
+            if (path == null) return "";
+            string trimmed = path.Trim();
+            if (trimmed.Length == 0) return "";
+            string selfIdentity = NormalizePathForIdentity(trimmed);
+            if (selfIdentity.Length == 0) selfIdentity = trimmed;
+            try
+            {
+                if (trimmed.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) && File.Exists(trimmed))
+                {
+                    string target;
+                    string args;
+                    if (ResolveShortcutInfo(trimmed, out target, out args) && !string.IsNullOrEmpty(target))
+                    {
+                        string normTarget = NormalizePathForIdentity(target);
+                        string normArgs = NormalizeArgsForIdentity(args);
+                        if (normTarget.Length > 0)
+                        {
+                            // Real program exe: identity = exe (+ args if any). Shared script hosts
+                            // WITH args are likewise distinguished by their args.
+                            if (!IsSharedScriptHost(target) || normArgs.Length > 0)
+                            {
+                                return normArgs.Length == 0 ? normTarget : (normTarget + "||" + normArgs);
+                            }
+                            // Shared script host WITHOUT args: fall back to the shortcut's own path
+                            // so two different no-arg launchers are not collapsed into one.
+                        }
+                    }
+                }
+            }
+            catch { }
+            bool shellLike = trimmed.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)
+                || trimmed.StartsWith("::{", StringComparison.OrdinalIgnoreCase);
+            // 施工单：虚拟商店应用（shell:AppsFolder\...）直接返回规范化小写串用于格内去重与双管道防重入。
+            return shellLike ? selfIdentity.ToLowerInvariant() : selfIdentity;
+        }
+
         private void PromptAndOverwriteTile(FenceItemModel target, string droppedPath)
         {
             PromptAndOverwriteTile(target, droppedPath, null);
@@ -2791,6 +3132,8 @@ namespace DeskBox
         {
             if (Model.IsFolderPortal || target == null || string.IsNullOrEmpty(droppedPath)) return;
             if (!Model.Items.Contains(target)) return;
+
+            DropLog("PROMPT target='" + target.Path + "' dropped='" + droppedPath + "' explicitName='" + explicitDisplayName + "' samePath=" + string.Equals(target.Path, droppedPath, StringComparison.OrdinalIgnoreCase));
 
             string droppedName = string.IsNullOrEmpty(explicitDisplayName)
                 ? IconService.GetFriendlyDisplayName(droppedPath)
@@ -2874,6 +3217,58 @@ namespace DeskBox
             _manager.SaveConfigDebounced();
         }
 
+        private string _lastBatchSig = "";
+        private DateTime _lastBatchSigTime = DateTime.MinValue;
+        private readonly object _batchSigLock = new object();
+
+        // 施工单点1：同一次拖拽可能经两条管道（WPF OLE 与 WM_DROPFILES）各来一次 —— 用“手势指纹+时间窗”
+        // 合并，只让第一次真正入格，第二次直接跳过，绝不再对“刚插入的项”弹“已存在”。
+        private bool IsDuplicateDropGesture(List<string> uniquePaths)
+        {
+            string sig;
+            try
+            {
+                List<string> ids = new List<string>();
+                foreach (string p in uniquePaths)
+                {
+                    string id = GetItemIdentity(p);
+                    ids.Add(string.IsNullOrEmpty(id) ? p.Trim() : id);
+                }
+                ids.Sort(StringComparer.OrdinalIgnoreCase);
+                sig = Model.Id + "::" + string.Join("|", ids.ToArray());
+            }
+            catch { return false; }
+            lock (_batchSigLock)
+            {
+                DateTime now = DateTime.Now;
+                if (string.Equals(sig, _lastBatchSig, StringComparison.Ordinal) &&
+                    (now - _lastBatchSigTime).TotalMilliseconds < 1500)
+                {
+                    DropLog("ADDPATHS-SKIP duplicate gesture sig=" + sig);
+                    return true;
+                }
+                _lastBatchSig = sig;
+                _lastBatchSigTime = now;
+                return false;
+            }
+        }
+
+        // 施工单点1：一次拖入提取的路径列表先按 Identity 去重，再逐条入格。
+        private static List<string> DedupePathsByIdentity(IEnumerable<string> paths)
+        {
+            List<string> result = new List<string>();
+            if (paths == null) return result;
+            HashSet<string> seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string p in paths)
+            {
+                if (string.IsNullOrEmpty(p)) continue;
+                string id = GetItemIdentity(p);
+                if (string.IsNullOrEmpty(id)) id = p.Trim();
+                if (seen.Add(id)) result.Add(p);
+            }
+            return result;
+        }
+
         public void AddPathsToVirtualFence(IEnumerable<string> paths)
         {
             AddPathsToVirtualFenceAtIndex(paths, Model.Items != null ? Model.Items.Count : 0);
@@ -2882,6 +3277,13 @@ namespace DeskBox
         public void AddPathsToVirtualFenceAtIndex(IEnumerable<string> paths, int insertIndex)
         {
             if (Model.IsFolderPortal) return;
+
+            // 施工单点1：先把本次拖入的路径列表按 Identity 去重（同一次拖拽自撞自己的根因之一）。
+            List<string> uniquePaths = DedupePathsByIdentity(paths);
+            if (uniquePaths.Count == 0) return;
+            // 施工单点1：合并重复的拖拽手势（OLE 与 WM_DROPFILES 双管道 / 路由二次触发）。
+            if (IsDuplicateDropGesture(uniquePaths)) return;
+
             if (!string.Equals(Model.SortMode, "Manual", StringComparison.OrdinalIgnoreCase))
             {
                 Model.Items = SortItems(new List<FenceItemModel>(Model.Items));
@@ -2890,22 +3292,26 @@ namespace DeskBox
 
             int idx = Math.Max(0, Math.Min(Model.Items.Count, insertIndex));
             bool changed = false;
-            foreach (string p in paths)
+            foreach (string p in uniquePaths)
             {
-                if (string.IsNullOrEmpty(p)) continue;
+                // Dedupe by "identity" (the program a .lnk points to), so the source .exe and any
+                // shortcut to that same .exe are recognized as the same icon already in the box.
+                string droppedIdentity = GetItemIdentity(p);
                 FenceItemModel existing = Model.Items.FirstOrDefault(delegate(FenceItemModel x)
                 {
-                    return string.Equals(x.Path, p, StringComparison.OrdinalIgnoreCase);
+                    return string.Equals(GetItemIdentity(x.Path), droppedIdentity, StringComparison.OrdinalIgnoreCase);
                 });
 
                 if (existing == null)
                 {
+                    DropLog("ADDPATHS-ADD path='" + p + "' id='" + droppedIdentity + "'");
                     Model.Items.Insert(idx, new FenceItemModel(p, IconService.GetFriendlyDisplayName(p)));
                     idx++;
                     changed = true;
                 }
                 else
                 {
+                    DropLog("ADDPATHS-EXISTS existing='" + existing.DisplayName + "' existingPath='" + existing.Path + "' existingId='" + GetItemIdentity(existing.Path) + "' dropped='" + p + "' droppedId='" + droppedIdentity + "'");
                     string name = string.IsNullOrEmpty(existing.DisplayName)
                         ? IconService.GetFriendlyDisplayName(p)
                         : existing.DisplayName;
@@ -3593,6 +3999,16 @@ namespace DeskBox
                 MenuItem removeItem = new MenuItem { Header = Loc.T("从格子移除（不删原文件）", "Remove from Box (Keep Original File)"), Tag = "Danger" };
                 removeItem.Click += delegate
                 {
+                    string shownName = !string.IsNullOrEmpty(item.DisplayName)
+                        ? item.DisplayName
+                        : IconService.GetFriendlyDisplayName(item.Path);
+                    MessageBoxResult r = MessageBox.Show(
+                        Loc.F("确定从格子中移除「{0}」吗？\n（仅从格子移除，不会删除电脑里的原文件）",
+                              "Remove \"{0}\" from this box?\n(Only removes it from the box; the original file on your PC stays untouched.)", shownName),
+                        Loc.T("移除图标", "Remove Icon"),
+                        MessageBoxButton.YesNo,
+                        MessageBoxImage.Question);
+                    if (r != MessageBoxResult.Yes) return;
                     Model.Items.Remove(item);
                     RefreshItems();
                     _manager.SaveConfigDebounced();

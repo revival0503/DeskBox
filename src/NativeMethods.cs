@@ -448,6 +448,7 @@ namespace DeskBox
 
         public const uint SIGDN_NORMALDISPLAY = 0x00000000;
         public const uint SIGDN_DESKTOPABSOLUTEPARSING = 0x80028000;
+        public const uint SIGDN_PARENTRELATIVEPARSING = 0x80018001;
 
         public const int SHIL_LARGE = 0x0;       // 32x32
         public const int SHIL_EXTRALARGE = 0x2;  // 48x48

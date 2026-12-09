@@ -244,7 +244,7 @@ namespace DeskBox
 
             // Footer version badge
             TextBlock verTxt = new TextBlock();
-            verTxt.Text = Loc.T("版本 1.0 · 纯本地零联网", "v1.0 · 100% Local & Offline");
+            verTxt.Text = Loc.T("版本 1.1 · 纯本地零联网", "v1.1 · 100% Local & Offline");
             verTxt.FontSize = 11;
             verTxt.Foreground = BrushHex("#94A3B8");
             verTxt.Margin = new Thickness(8, 12, 0, 0);
@@ -603,6 +603,36 @@ namespace DeskBox
                 {
                     _manager.Config.SingleClickToOpen = v;
                     _manager.SaveConfigDebounced();
+                }));
+
+            interactRows.Add(CreateSoundDropdownRow(
+                Loc.T("启动图标微音效", "Icon Launch Micro-Sound"),
+                Loc.T("在收纳格中点击打开软件时播放一声极短的清脆触感音效（下拉选中自动试听）。",
+                      "Play a subtle tactile micro-sound when launching an icon (auto-previews on selection)."),
+                new KeyValuePair<string, string>[]
+                {
+                    new KeyValuePair<string, string>("MechanicalSwitch", Loc.T("机械茶轴 · 轻咔", "Mechanical Switch")),
+                    new KeyValuePair<string, string>("ThockKey", Loc.T("麻将音键帽 · 闷脆", "Creamy Thock Key")),
+                    new KeyValuePair<string, string>("SwitchSnap", Loc.T("Switch 咔哒 · 双响", "Switch Snap")),
+                    new KeyValuePair<string, string>("WoodTok", Loc.T("红木轻叩 · 温润", "Woodblock Tap")),
+                    new KeyValuePair<string, string>("CameraShutter", Loc.T("微距快门 · 利落", "Camera Micro-Click")),
+                    new KeyValuePair<string, string>("MacPop", Loc.T("苹果轻波 · 弹感", "Tactile Pop")),
+                    new KeyValuePair<string, string>("Crystal", Loc.T("晶透玻璃 · 轻碰", "Crystal Glass")),
+                    new KeyValuePair<string, string>("WaterDrop", Loc.T("清泉水滴 · 脆响", "Water Droplet")),
+                    new KeyValuePair<string, string>("CrispFlick", Loc.T("清脆拨片 · 极短", "Crisp Flick")),
+                    new KeyValuePair<string, string>("ZenChime", Loc.T("极简风铃 · 轻叮", "Soft Chime")),
+                    new KeyValuePair<string, string>("Off", Loc.T("关闭音效", "Off"))
+                },
+                _manager.Config.LaunchSound ?? "WaterDrop",
+                delegate(string tag)
+                {
+                    _manager.Config.LaunchSound = tag;
+                    SoundService.PlayLaunchSound(tag);
+                    _manager.SaveConfigDebounced();
+                },
+                delegate(string tag)
+                {
+                    SoundService.PlayLaunchSound(tag);
                 }));
 
             interactRows.Add(CreateToggleRow(
@@ -991,6 +1021,92 @@ namespace DeskBox
             toggle.Unchecked += delegate { onChanged(false); };
             Grid.SetColumn(toggle, 1);
             g.Children.Add(toggle);
+            return g;
+        }
+
+        private Grid CreateSoundDropdownRow(
+            string title,
+            string desc,
+            KeyValuePair<string, string>[] options,
+            string selectedTag,
+            Action<string> onChanged,
+            Action<string> onPreview)
+        {
+            Grid g = new Grid { Margin = new Thickness(0, 11, 0, 11) };
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            StackPanel left = CreateRowText(title, desc);
+            Grid.SetColumn(left, 0);
+            g.Children.Add(left);
+
+            StackPanel right = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+
+            ComboBox combo = new ComboBox
+            {
+                Width = 178,
+                Height = 32,
+                FontSize = 12.5,
+                VerticalContentAlignment = VerticalAlignment.Center,
+                Padding = new Thickness(10, 0, 8, 0),
+                Background = BrushHex("#F8FAFC"),
+                BorderBrush = BrushHex("#CBD5E1"),
+                BorderThickness = new Thickness(1),
+                Foreground = BrushHex("#0F172A"),
+                Cursor = Cursors.Hand
+            };
+
+            int initialIdx = 0;
+            for (int i = 0; i < options.Length; i++)
+            {
+                ComboBoxItem item = new ComboBoxItem
+                {
+                    Content = options[i].Value,
+                    Tag = options[i].Key,
+                    FontSize = 12.5,
+                    Padding = new Thickness(10, 6, 10, 6),
+                    Foreground = BrushHex("#0F172A")
+                };
+                combo.Items.Add(item);
+                if (string.Equals(options[i].Key, selectedTag, StringComparison.OrdinalIgnoreCase))
+                {
+                    initialIdx = i;
+                }
+            }
+            combo.SelectedIndex = initialIdx;
+
+            bool ready = true;
+            combo.SelectionChanged += delegate
+            {
+                if (!ready) return;
+                ComboBoxItem sel = combo.SelectedItem as ComboBoxItem;
+                if (sel != null && sel.Tag is string)
+                {
+                    onChanged((string)sel.Tag);
+                }
+            };
+
+            Button playBtn = CreateCleanButton(Loc.T("▶ 试听", "▶ Test"), false);
+            playBtn.Margin = new Thickness(8, 0, 0, 0);
+            playBtn.Padding = new Thickness(11, 5, 11, 5);
+            playBtn.Height = 32;
+            playBtn.Click += delegate
+            {
+                ComboBoxItem sel = combo.SelectedItem as ComboBoxItem;
+                if (sel != null && sel.Tag is string)
+                {
+                    onPreview((string)sel.Tag);
+                }
+            };
+
+            right.Children.Add(combo);
+            right.Children.Add(playBtn);
+            Grid.SetColumn(right, 1);
+            g.Children.Add(right);
             return g;
         }
 

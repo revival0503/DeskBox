@@ -26,3 +26,8 @@ assets/app_icon_512.png
 Thumbs.db
 .vs/
 .vscode/
+
+PROGRESS.md
+.agents/
+# AI传话筒中转板（本机协作，不入库）
+RELAY.md

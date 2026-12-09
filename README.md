@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/revival0503/DeskBox?style=flat-square&color=0ea5e9)](https://github.com/revival0503/DeskBox/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-2563eb?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
-[![Size](https://img.shields.io/badge/Core%20Binary-304%20KB%20Native-8b5cf6?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
+[![Size](https://img.shields.io/badge/Core%20Binary-330%20KB%20Native-8b5cf6?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
 
 **English** | [简体中文](README_CN.md)
 
@@ -19,7 +19,7 @@
 
 ## Why DeskBox?
 
-Most Windows desktop organizers are bloated, subscription-locked, or sluggish during dragging. **DeskBox** is built from scratch in pure native **C# / WPF (.NET Framework 4.8)** — compiling down to a single **304 KB** binary with **zero external runtime dependencies**, **zero ads**, **zero telemetry**, and **butter-smooth frosted-glass rendering** on Windows 10 & 11.
+Most Windows desktop organizers are bloated, subscription-locked, or sluggish during dragging. **DeskBox** is built from scratch in pure native **C# / WPF (.NET Framework 4.8)** — compiling down to a single **330 KB** binary with **zero external runtime dependencies**, **zero ads**, **zero telemetry**, and **butter-smooth frosted-glass rendering** on Windows 10 & 11.
 
 ### 10-Second Live Demo & Desktop Screenshot
 
@@ -47,12 +47,19 @@ Most Windows desktop organizers are bloated, subscription-locked, or sluggish du
 | **Animated Cooling Fan Turbines** | Auto-detects [FanControl](https://github.com/Rem0o/FanControl.Releases) (optional) and displays adaptive animated **CPU / Case / GPU** turbine fans whose rotation speeds match live RPMs — smoothly stopping at `0 RPM` and auto-hiding missing channels. |
 | **Universal AMD & Intel CPU Temp** | Optional 29.5 KB `DeskBoxSensor.exe` companion built on the open-source signed [PawnIO](https://github.com/namazso/PawnIO) driver (GPL-2.0) — works out of the box on both **AMD Ryzen** and **Intel Core** desktop CPUs. |
 | **Auto Bilingual UI** | Automatically follows your Windows locale (**English** & **Simplified Chinese**), with 1-click live switching in Settings. |
+| **Tactile Click Micro-Sounds** | 10 zero-dependency click sounds synthesized in memory at runtime (default: **Water Droplet** `WaterDrop`), with instant preview on selection and a one-click **Off** switch. |
+
+### What's New in v1.1.0
+
+- **10 Zero-Dependency Click Micro-Sounds** — every sound is synthesized in memory (no audio files, no extra runtime). Default preset is the crisp **Water Droplet** (`WaterDrop`); all 10 presets remain selectable with instant preview, plus **Off**.
+- **Microsoft Store UWP / MSIX Apps** — drag Store apps straight from the Start Menu into any box. They launch correctly and get their **native high-DPI transparent icon without the tile plate**.
+- **Smarter Drag-and-Drop** — duplicates are detected by *program identity* (an `.exe` and its shortcut count as the same app, so no double icons), and dropping into a box **never leaves a stray shortcut on your desktop**.
 
 ---
 
 ## Quick Start (Ready to Use — Zero Setup)
 
-1. Download **`DeskBox_v1.0.0_Portable.zip`** from [**Releases**](https://github.com/revival0503/DeskBox/releases/latest).
+1. Download **`DeskBox_v1.1.0_Portable.zip`** from [**Releases**](https://github.com/revival0503/DeskBox/releases/latest).
 2. Extract anywhere (e.g., `D:\Tools\DeskBox\`).
 3. Double-click **`DeskBox.exe`** — ready immediately with **no installer, no extra runtimes, and no admin prompt**!
 
@@ -72,7 +79,7 @@ Every single executable distributed in Releases is **100% open source** and veri
 
 | File | Source / License | Notes |
 | :--- | :--- | :--- |
-| `DeskBox.exe` (~304 KB) | [`src/`](src/) — **MIT** | Compiled directly from this repository using Windows built-in `.NET 4.8 csc.exe`. Zero network code. |
+| `DeskBox.exe` (~330 KB) | [`src/`](src/) — **MIT** | Compiled directly from this repository using Windows built-in `.NET 4.8 csc.exe`. Zero network code. |
 | `components/DeskBoxSensor.exe` (~29.5 KB) | [`src_sensor/`](src_sensor/) — **MIT** | Read-only CPU thermal reader embedding official signed `AMDFamily17.bin` & `IntelMSR.bin` ([PawnIO.Modules](https://github.com/namazso/PawnIO.Modules), **LGPL-2.1**). |
 | `components/PawnIO_setup.exe` (3.25 MB) | [namazso/PawnIO](https://github.com/namazso/PawnIO) — **GPL-2.0** | Unmodified official v2.2.0 signed installer (`namazso.eu`). Never installed without user action. |
 

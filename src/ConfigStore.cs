@@ -63,6 +63,10 @@ namespace DeskBox
                     {
                         cfg.Language = "Auto";
                     }
+                    if (string.IsNullOrEmpty(cfg.LaunchSound))
+                    {
+                        cfg.LaunchSound = "WaterDrop";
+                    }
 
                     foreach (FenceModel f in cfg.Fences)
                     {
