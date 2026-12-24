@@ -9,7 +9,7 @@
 [![Release](https://img.shields.io/github/v/release/revival0503/DeskBox?style=flat-square&color=0ea5e9)](https://github.com/revival0503/DeskBox/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-10b981?style=flat-square)](LICENSE)
 [![Platform](https://img.shields.io/badge/Windows-10%20%2F%2011%20(x64)-2563eb?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
-[![Size](https://img.shields.io/badge/核心主程序-330%20KB%20原生单文件-8b5cf6?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
+[![Size](https://img.shields.io/badge/核心主程序-340%20KB%20原生单文件-8b5cf6?style=flat-square)](https://github.com/revival0503/DeskBox/releases/latest)
 
 [English](README.md) | **简体中文**
 
@@ -19,7 +19,7 @@
 
 ## 为什么做 DeskBox？
 
-市面上的桌面整理软件往往体积臃肿、收费弹广告，或者在 Win10 下拖动掉帧卡顿。**DeskBox** 使用纯原生 **C# / WPF（.NET Framework 4.8）** 从零编写——核心主程序仅 **330 KB**，**零第三方运行库依赖、零联网遥测、零广告**，在 Windows 10 / 11 上都能保持 144Hz 般丝滑的毛玻璃体验。
+市面上的桌面整理软件往往体积臃肿、收费弹广告，或者在 Win10 下拖动掉帧卡顿。**DeskBox** 使用纯原生 **C# / WPF（.NET Framework 4.8）** 从零编写——核心主程序仅约 **340 KB**，**零第三方运行库依赖、零联网遥测、零广告**，在 Windows 10 / 11 上都能保持 144Hz 般丝滑的毛玻璃体验。
 
 ### 10 秒动态演示与真机实拍
 
@@ -41,7 +41,7 @@
 
 | 功能模块 | 亮点体验 |
 | :--- | :--- |
-| **毛玻璃图标收纳格** | 真正抗锯齿圆角毛玻璃（`Crystal 晶透` / `深色` / `午夜蓝` / `曜石黑` / `浅色` 5 套主题），磁吸对齐辅助线、双击卷起折叠、文件夹实时映射同步、拖拽覆盖防误触确认、自定义重命名与高清图标替换。 |
+| **毛玻璃图标收纳格** | 真正抗锯齿圆角毛玻璃（`Crystal 晶透` / `LiquidGlass 液态玻璃` / `深色` / `午夜蓝` / `曜石黑` / `浅色` 6 套主题），磁吸对齐辅助线、双击卷起折叠、文件夹实时映射同步、拖拽覆盖防误触确认、自定义重命名与高清图标替换。 |
 | **磨砂桌面便签** | 同款晶透毛玻璃卡片，支持自由字号调节、实时自动保存、锁定防误碰，告别杂乱便利贴。 |
 | **Bento 性能监控卡片** | 发光双圆环实时监测 **CPU** 与 **NVIDIA 显卡**（原生直连 `nvml.dll`）、动态折线面积图、**内存**进度条、**纯物理网卡实时网速**（自动排除 Clash / TUN / VPN 虚拟网卡干扰）、**磁盘余量**与系统运行时间。 |
 | **三颗动态旋转涡轮风扇** | 自动识别 [FanControl](https://github.com/Rem0o/FanControl.Releases)（可选联动），展示 **CPU / 机箱 / 显卡** 三颗毛玻璃涡轮小风扇：转速越高转得越快，0 RPM 时真正静止，缺少的通道（如笔记本无机箱风扇）自动隐藏不留空位；拖动窗口时自动暂停让道，保持丝滑。 |
@@ -49,17 +49,16 @@
 | **自动中英双语** | 默认自动跟随 Windows 系统语言（中文 / 英文），也可在「设置 → 语言」中一键实时切换。 |
 | **点击微音效** | 10 种零依赖点击音效，全部在内存中实时合成（默认 **清泉水滴** `WaterDrop`），下拉选中即自动试听，并可一键 **关闭音效**。 |
 
-### v1.1.0 更新亮点
+### v1.2.0 更新亮点
 
-- **10 种零依赖内存合成点击音效** —— 不带任何音频文件、不需额外运行库，全部运行时合成；默认预设为清脆的 **清泉水滴**（`WaterDrop`），10 种预设均可自由切换并即时试听，另可一键关闭。
-- **微软商店 UWP / MSIX 应用拖入支持** —— 可直接从开始菜单把商店应用拖进收纳格，能正常启动，并显示 **原生高清透明图标（无磁贴灰蓝底板）**。
-- **拖拽判重与防桌面多余快捷方式优化** —— 按 *程序身份* 判重（`.exe` 与其快捷方式视为同一程序，不会出现重复图标）；往格子里拖图标 **不会在桌面留下多余快捷方式**。
+- **新增第 6 套主题 `LiquidGlass`（液态玻璃 / iOS 风格）** —— 基于圆角矩形 SDF 物理凸透镜边缘折射、RGB 微色散、柔焦壁纸源与定向菲涅耳高光渲染；拖动期间自动回落快速模糊保持丝滑，松手后重算折射图。默认主题仍保持 `Crystal`。
+- **修复收纳格被 `Alt+F4` 误关问题** —— 新增 `SC_CLOSE` 与关闭门禁，拦截非授权的误关信号，防止焦点在格子上按 `Alt+F4` 导致格子消失；主动删除、托盘退出及系统关机/注销（`SessionEnding`）仍正常放行并安全落盘配置。
 
 ---
 
 ## 快速上手（下载解压即用，零门槛）
 
-1. 前往 [**Releases 发布页**](https://github.com/revival0503/DeskBox/releases/latest) 下载 **`DeskBox_v1.1.0_Portable.zip`**（约 3.2 MB）。
+1. 前往 [**Releases 发布页**](https://github.com/revival0503/DeskBox/releases/latest) 下载 **`DeskBox_v1.2.0_Portable.zip`**（约 3.2 MB）。
 2. 解压到任意文件夹（例如 `D:\Tools\DeskBox\`）。
 3. 直接双击 **`DeskBox.exe`** 即可使用——**无需安装任何运行库，无需管理员权限，无弹窗，纯离线开箱即用**！
 
@@ -79,7 +78,7 @@
 
 | 文件 | 源码归属与协议 | 说明 |
 | :--- | :--- | :--- |
-| `DeskBox.exe`（约 330 KB） | [`src/`](src/) — **MIT** | 纯本地由本仓库源码经 Windows 自带 `.NET 4.8 csc.exe` 编译生成，无任何联网代码。 |
+| `DeskBox.exe`（约 340 KB） | [`src/`](src/) — **MIT** | 纯本地由本仓库源码经 Windows 自带 `.NET 4.8 csc.exe` 编译生成，无任何联网代码。 |
 | `components/DeskBoxSensor.exe`（约 29.5 KB） | [`src_sensor/`](src_sensor/) — **MIT** | 纯只读 CPU 温度读取伴侣，内嵌官方签名模块 `AMDFamily17.bin` / `IntelMSR.bin`（[PawnIO.Modules](https://github.com/namazso/PawnIO.Modules)，**LGPL-2.1**）。 |
 | `components/PawnIO_setup.exe`（3.25 MB） | [namazso/PawnIO](https://github.com/namazso/PawnIO) — **GPL-2.0** | 一字节未改的原版 v2.2.0 官方签名安装包（`namazso.eu`），默认绝不安装，仅在用户主动开启 CPU 温度时触发。 |
 

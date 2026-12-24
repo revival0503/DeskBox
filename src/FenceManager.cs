@@ -806,7 +806,7 @@ namespace DeskBox
             if (_windows.TryGetValue(fenceId, out win))
             {
                 _windows.Remove(fenceId);
-                win.Close();
+                win.ForceClose();
             }
 
             Config.Fences.RemoveAll(delegate(FenceModel f) { return f.Id == fenceId; });
@@ -1330,9 +1330,19 @@ namespace DeskBox
         {
             foreach (FenceWindow win in _windows.Values.ToList())
             {
-                win.Close();
+                win.ForceClose();
             }
             _windows.Clear();
+        }
+
+        public void PrepareForSessionEnding()
+        {
+            foreach (FenceWindow win in _windows.Values.ToList())
+            {
+                win.AllowCloseForShutdown();
+            }
+            _saveDebounce.Stop();
+            ConfigStore.Save(Config);
         }
 
         public void ShutdownApp()

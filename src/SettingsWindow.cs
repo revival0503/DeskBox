@@ -1264,6 +1264,7 @@ namespace DeskBox
             string[][] themes = new string[][]
             {
                 new string[] { "Crystal", Loc.T("澄澈高透玻璃", "Crystal Glass"), "#38BDF8", "#E0F2FE" },
+                new string[] { "LiquidGlass", Loc.T("液态玻璃 (iOS)", "Liquid Glass"), "#BAE6FD", "#E9D5FF" },
                 new string[] { "Light", Loc.T("浅色磨砂白", "Frosted Light"), "#F8FAFC", "#CBD5E1" },
                 new string[] { "Dark", Loc.T("深色玻璃", "Dark Glass"), "#1E293B", "#334155" },
                 new string[] { "MidnightBlue", Loc.T("午夜深蓝", "Midnight Blue"), "#0F172A", "#1D4ED8" },
@@ -1333,9 +1334,10 @@ namespace DeskBox
                 {
                     string k = captured.Tag as string;
                     _manager.Config.Theme = k;
-                    if (k == "Crystal" && _manager.Config.Opacity > 0.45)
-                        _manager.Config.Opacity = 0.24;
-                    else if (k != "Crystal" && _manager.Config.Opacity < 0.40)
+                    bool isClearTheme = (k == "Crystal" || k == "LiquidGlass");
+                    if (isClearTheme && _manager.Config.Opacity > 0.45)
+                        _manager.Config.Opacity = (k == "LiquidGlass") ? 0.22 : 0.24;
+                    else if (!isClearTheme && _manager.Config.Opacity < 0.40)
                         _manager.Config.Opacity = 0.68;
 
                     refreshSelection(k);

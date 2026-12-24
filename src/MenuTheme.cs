@@ -17,7 +17,8 @@ namespace DeskBox
             // Crystal & Light themes use the crisp pure-white rounded floating menu palette;
             // explicit dark themes (Dark / MidnightBlue / Obsidian) keep matching dark menus.
             bool isLight = string.Equals(themeName, "Light", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(themeName, "Crystal", StringComparison.OrdinalIgnoreCase);
+                        || string.Equals(themeName, "Crystal", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(themeName, "LiquidGlass", StringComparison.OrdinalIgnoreCase);
 
             string bg = isLight ? "#FFFFFFFF" : "#F420242E";
             string border = isLight ? "#1E0F172A" : "#34FFFFFF";

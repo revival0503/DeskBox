@@ -17,6 +17,15 @@ namespace DeskBox
             _manager.Start();
         }
 
+        protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+        {
+            if (_manager != null)
+            {
+                _manager.PrepareForSessionEnding();
+            }
+            base.OnSessionEnding(e);
+        }
+
         protected override void OnExit(ExitEventArgs e)
         {
             if (_manager != null)

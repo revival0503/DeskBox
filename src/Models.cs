@@ -142,6 +142,25 @@ namespace DeskBox
 
         public static ThemePalette Get(string themeName)
         {
+            if (string.Equals(themeName, "LiquidGlass", StringComparison.OrdinalIgnoreCase))
+            {
+                return new ThemePalette
+                {
+                    Name = "LiquidGlass",
+                    GlassR = 255,
+                    GlassG = 255,
+                    GlassB = 255,
+                    HeaderBgHex = "#00FFFFFF",
+                    BorderHex = "#CCFFFFFF",
+                    TitleTextHex = "#FFFFFFFF",
+                    ItemTextHex = "#FFF8FAFC",
+                    SubTextHex = "#DCE6F5FF",
+                    HoverTileHex = "#34FFFFFF",
+                    SquircleBgHex = "#38FFFFFF",
+                    SquircleBorderHex = "#78FFFFFF",
+                    UseTextShadow = true
+                };
+            }
             if (string.Equals(themeName, "Crystal", StringComparison.OrdinalIgnoreCase))
             {
                 return new ThemePalette

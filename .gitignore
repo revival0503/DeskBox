@@ -28,6 +28,9 @@ Thumbs.db
 .vscode/
 
 PROGRESS.md
+AGENTS.md
+CLAUDE.md
+GEMINI.md
 .agents/
 # AI传话筒中转板（本机协作，不入库）
 RELAY.md

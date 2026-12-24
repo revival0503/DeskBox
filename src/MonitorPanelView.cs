@@ -1001,7 +1001,8 @@ namespace DeskBox
         {
             if (palette == null) return;
             _isLightTheme = string.Equals(palette.Name, "Light", StringComparison.OrdinalIgnoreCase);
-            bool isCrystal = string.Equals(palette.Name, "Crystal", StringComparison.OrdinalIgnoreCase);
+            bool isCrystal = string.Equals(palette.Name, "Crystal", StringComparison.OrdinalIgnoreCase)
+                          || string.Equals(palette.Name, "LiquidGlass", StringComparison.OrdinalIgnoreCase);
             _useTextShadow = palette.UseTextShadow;
 
             Brush primaryFg = BrushHex(palette.TitleTextHex);

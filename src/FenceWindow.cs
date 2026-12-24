@@ -33,6 +33,7 @@ namespace DeskBox
         private IntPtr _hwnd = IntPtr.Zero;
         private IntPtr _attachedDesktopOwner = IntPtr.Zero;
         private bool _isPeeking = false;
+        private bool _allowClose = false;
         private bool _isTemporarilyUnrolled = false;
         private bool _isHeaderPressed = false;
         private bool _isInNativeSizeMove = false;
@@ -60,6 +61,7 @@ namespace DeskBox
         // UI Elements
         private Border _blurBorder;
         private ImageBrush _wallpaperBlurBrush;
+        private ImageBrush _liquidGlassBrush;
         private Border _rootBorder;
         private Border _headerBorder;
         private Grid _gridIconGlyph;
@@ -233,6 +235,27 @@ namespace DeskBox
             get { return _hwnd; }
         }
 
+        public void AllowCloseForShutdown()
+        {
+            _allowClose = true;
+        }
+
+        public void ForceClose()
+        {
+            _allowClose = true;
+            Close();
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if (!_allowClose)
+            {
+                e.Cancel = true;
+                return;
+            }
+            base.OnClosing(e);
+        }
+
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             if (msg == NativeMethods.WM_MOUSEACTIVATE)
@@ -267,9 +290,9 @@ namespace DeskBox
             else if (msg == NativeMethods.WM_SYSCOMMAND)
             {
                 int cmd = wParam.ToInt32() & 0xFFF0;
-                if (cmd == NativeMethods.SC_MINIMIZE)
+                if (cmd == NativeMethods.SC_MINIMIZE || (cmd == NativeMethods.SC_CLOSE && !_allowClose))
                 {
-                    // Never allow Win+D or system minimize to hide desktop fences
+                    // Never allow Win+D minimize or accidental Alt+F4 / system close on desktop fences
                     handled = true;
                     return IntPtr.Zero;
                 }
@@ -341,6 +364,10 @@ namespace DeskBox
                 }
 
                 UpdateWallpaperBlurViewport();
+                if (string.Equals(_manager.Config.Theme, "LiquidGlass", StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyGlassOnly(false);
+                }
                 UpdateGridColumns();
                 SendToDesktopBottom();
                 _manager.SaveConfigDebounced();
@@ -1218,11 +1245,24 @@ namespace DeskBox
             byte alpha = (byte)(opacity * 255);
 
             int radius = _manager.Config.CornerRadius;
+            bool isLiquidGlass = string.Equals(palette.Name, "LiquidGlass", StringComparison.OrdinalIgnoreCase);
+
             _blurBorder.CornerRadius = new CornerRadius(radius);
             _rootBorder.CornerRadius = new CornerRadius(radius);
             _headerBorder.CornerRadius = new CornerRadius(radius, radius, 0, 0);
 
-            _rootBorder.BorderBrush = BrushFromHex(palette.BorderHex);
+            if (isLiquidGlass)
+            {
+                // All bevel refraction, chromatic rim dispersion & directional Fresnel specular highlights
+                // are rendered seamlessly in the physical optical backdrop without plastic overlay seams.
+                _rootBorder.BorderThickness = new Thickness(0);
+                _rootBorder.BorderBrush = Brushes.Transparent;
+            }
+            else
+            {
+                _rootBorder.BorderThickness = new Thickness(1);
+                _rootBorder.BorderBrush = BrushFromHex(palette.BorderHex);
+            }
             // Keep header seamlessly transparent so there is zero color band or seam when expanded/collapsed
             _headerBorder.Background = Brushes.Transparent;
             _titleText.Foreground = BrushFromHex(palette.TitleTextHex);
@@ -1232,7 +1272,7 @@ namespace DeskBox
             SolidColorBrush glyphBrush = BrushFromHex(palette.TitleTextHex);
             try
             {
-                if (!string.IsNullOrEmpty(Model.AccentColor) && palette.Name != "Crystal")
+                if (!string.IsNullOrEmpty(Model.AccentColor) && palette.Name != "Crystal" && !isLiquidGlass)
                 {
                     glyphBrush = BrushFromHex(Model.AccentColor);
                 }
@@ -1294,13 +1334,23 @@ namespace DeskBox
             {
                 _searchBox.Foreground = new SolidColorBrush(Color.FromRgb(24, 24, 27));
                 _searchBox.CaretBrush = new SolidColorBrush(Color.FromRgb(24, 24, 27));
+                _searchBarContainer.CornerRadius = new CornerRadius(10);
                 _searchBarContainer.Background = new SolidColorBrush(Color.FromArgb(95, 255, 255, 255));
                 _searchBarContainer.BorderBrush = new SolidColorBrush(Color.FromArgb(60, 0, 0, 0));
+            }
+            else if (isLiquidGlass)
+            {
+                _searchBox.Foreground = Brushes.White;
+                _searchBox.CaretBrush = Brushes.White;
+                _searchBarContainer.CornerRadius = new CornerRadius(14);
+                _searchBarContainer.Background = new SolidColorBrush(Color.FromArgb(46, 255, 255, 255));
+                _searchBarContainer.BorderBrush = CreateLiquidGlassOuterRimBrush();
             }
             else
             {
                 _searchBox.Foreground = Brushes.White;
                 _searchBox.CaretBrush = Brushes.White;
+                _searchBarContainer.CornerRadius = new CornerRadius(10);
                 _searchBarContainer.Background = new SolidColorBrush(Color.FromArgb(38, 255, 255, 255));
                 _searchBarContainer.BorderBrush = new SolidColorBrush(Color.FromArgb(72, 255, 255, 255));
             }
@@ -1438,6 +1488,52 @@ namespace DeskBox
             double opacity = Math.Max(0.08, Math.Min(0.95, _manager.Config.Opacity));
             byte tintAlpha = (byte)Math.Round(opacity * 255);
 
+            // Real physical Apple Liquid Glass optical refraction backdrop
+            if (palette.Name == "LiquidGlass")
+            {
+                if (!fastDragMode && _manager.Config.EnableAcrylicBlur)
+                {
+                    double screenW = SystemParameters.PrimaryScreenWidth;
+                    double screenH = SystemParameters.PrimaryScreenHeight;
+                    double curW = ActualWidth > 0 ? ActualWidth : Width;
+                    double curH = ActualHeight > 0 ? ActualHeight : Height;
+                    BitmapSource liquidCard = WallpaperBlurService.RenderLiquidGlassCard(
+                        Left, Top, curW, curH, screenW, screenH, _manager.Config.CornerRadius, opacity);
+                    if (liquidCard != null)
+                    {
+                        _liquidGlassBrush = new ImageBrush(liquidCard);
+                        _liquidGlassBrush.Stretch = Stretch.Fill;
+                        _blurBorder.Background = _liquidGlassBrush;
+                        _rootBorder.Background = Brushes.Transparent;
+                        return;
+                    }
+                }
+
+                // Ultra-fast drag fallback: keep 144fps smooth during active window move
+                if (_manager.Config.EnableAcrylicBlur)
+                {
+                    BitmapSource blurredWall = WallpaperBlurService.GetBlurredWallpaper();
+                    if (blurredWall != null)
+                    {
+                        if (_wallpaperBlurBrush == null || _wallpaperBlurBrush.ImageSource != blurredWall)
+                        {
+                            _wallpaperBlurBrush = new ImageBrush(blurredWall);
+                            _wallpaperBlurBrush.Stretch = Stretch.Fill;
+                            _wallpaperBlurBrush.ViewboxUnits = BrushMappingMode.RelativeToBoundingBox;
+                        }
+                        _wallpaperBlurBrush.Opacity = 0.65;
+                        _blurBorder.Background = _wallpaperBlurBrush;
+                        UpdateWallpaperBlurViewport();
+                    }
+                }
+                else
+                {
+                    _blurBorder.Background = Brushes.Transparent;
+                }
+                _rootBorder.Background = new SolidColorBrush(Color.FromArgb((byte)Math.Min(70, Math.Max(16, (int)(tintAlpha * 0.45))), 255, 255, 255));
+                return;
+            }
+
             // Backdrop: real frosted wallpaper blur inside anti-aliased rounded corners
             if (_manager.Config.EnableAcrylicBlur)
             {
@@ -1492,6 +1588,81 @@ namespace DeskBox
             }
         }
 
+        private static LinearGradientBrush CreateLiquidGlassOuterRimBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0, 0);
+            b.EndPoint = new Point(1, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(242, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(148, 186, 230, 253), 0.24));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(58, 255, 255, 255), 0.50));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(124, 233, 213, 255), 0.76));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(218, 255, 255, 255), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush CreateLiquidGlassInnerRimBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0.15, 0);
+            b.EndPoint = new Point(0.85, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(125, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(28, 224, 242, 254), 0.45));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(18, 255, 255, 255), 0.72));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(92, 186, 230, 253), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush CreateLiquidGlassCrownBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0.5, 0);
+            b.EndPoint = new Point(0.5, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(62, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(22, 240, 249, 255), 0.48));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush CreateLiquidGlassCausticBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0.5, 0);
+            b.EndPoint = new Point(0.5, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(18, 224, 242, 254), 0.55));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(46, 216, 243, 255), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush CreateLiquidTileHoverBgBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0, 0);
+            b.EndPoint = new Point(1, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(72, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(30, 224, 242, 254), 0.55));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(52, 243, 232, 255), 1.0));
+            b.Freeze();
+            return b;
+        }
+
+        private static LinearGradientBrush CreateLiquidTileHoverBorderBrush()
+        {
+            LinearGradientBrush b = new LinearGradientBrush();
+            b.StartPoint = new Point(0, 0);
+            b.EndPoint = new Point(1, 1);
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(175, 255, 255, 255), 0.0));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(70, 186, 230, 253), 0.5));
+            b.GradientStops.Add(new GradientStop(Color.FromArgb(135, 255, 255, 255), 1.0));
+            b.Freeze();
+            return b;
+        }
+
         private void UpdateWallpaperBlurViewport()
         {
             if (_wallpaperBlurBrush == null || !_manager.Config.EnableAcrylicBlur) return;
@@ -1531,6 +1702,10 @@ namespace DeskBox
             if (!_isInNativeSizeMove)
             {
                 UpdateGridColumns();
+                if (string.Equals(_manager.Config.Theme, "LiquidGlass", StringComparison.OrdinalIgnoreCase))
+                {
+                    ApplyGlassOnly(false);
+                }
             }
         }
 
@@ -2133,15 +2308,27 @@ namespace DeskBox
             tile.Child = stack;
 
             // Smooth hover lift & glass pill highlight
-            SolidColorBrush hoverBrush = BrushFromHex(palette.HoverTileHex);
+            bool isLiquidTile = string.Equals(palette.Name, "LiquidGlass", StringComparison.OrdinalIgnoreCase);
+            Brush hoverBrush = isLiquidTile ? (Brush)CreateLiquidTileHoverBgBrush() : BrushFromHex(palette.HoverTileHex);
+            Brush hoverBorderBrush = isLiquidTile ? (Brush)CreateLiquidTileHoverBorderBrush() : Brushes.Transparent;
             tile.MouseEnter += delegate
             {
                 tile.Background = hoverBrush;
+                if (isLiquidTile)
+                {
+                    tile.BorderThickness = new Thickness(1);
+                    tile.BorderBrush = hoverBorderBrush;
+                }
                 AnimateIconScale(iconScale, 1.09);
             };
             tile.MouseLeave += delegate
             {
                 tile.Background = Brushes.Transparent;
+                if (isLiquidTile)
+                {
+                    tile.BorderBrush = Brushes.Transparent;
+                    tile.BorderThickness = new Thickness(1.5);
+                }
                 AnimateIconScale(iconScale, 1.0);
             };
 

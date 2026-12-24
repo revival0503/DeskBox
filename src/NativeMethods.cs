@@ -24,6 +24,7 @@ namespace DeskBox
         public const int WM_COMMAND = 0x0111;
         public const int WM_SYSCOMMAND = 0x0112;
         public const int SC_MINIMIZE = 0xF020;
+        public const int SC_CLOSE = 0xF060;
         public const int WM_MOVING = 0x0216;
         public const int WM_ENTERSIZEMOVE = 0x0231;
 
